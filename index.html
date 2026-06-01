@@ -2,208 +2,281 @@
 <html lang="pl">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Retro Space Invaders</title>
+    <title>WebCraft</title>
     <style>
-        body {
-            margin: 0;
-            background-color: #050505;
-            color: white;
-            font-family: 'Courier New', Courier, monospace;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            height: 100vh;
-            overflow: hidden;
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background: #87CEEB; 
+            font-family: 'Courier New', Courier, monospace; 
+            user-select: none;
         }
-        h1 {
-            margin-bottom: 10px;
-            letter-spacing: 2px;
+        /* Interfejs Użytkownika */
+        #ui { 
+            position: absolute; 
+            bottom: 15px; 
+            width: 100%; 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            pointer-events: none; 
         }
-        canvas {
-            border: 4px solid #fff;
-            background-color: #000;
-            box-shadow: 0 0 20px rgba(255, 255, 255, 0.2);
+        .bars { 
+            display: flex; 
+            gap: 150px; 
+            margin-bottom: 10px; 
         }
-        .instructions {
-            margin-top: 15px;
-            color: #888;
-            font-size: 14px;
+        .bar-bg { 
+            width: 150px; 
+            height: 15px; 
+            background: rgba(0,0,0,0.6); 
+            border: 2px solid #222; 
+        }
+        .health-fill { width: 100%; height: 100%; background: #ff3333; }
+        .hunger-fill { width: 90%; height: 100%; background: #aa6622; }
+        
+        .hotbar { 
+            display: flex; 
+            gap: 2px; 
+            background: rgba(0,0,0,0.4); 
+            padding: 4px; 
+            border: 2px solid #222; 
+        }
+        .slot { 
+            width: 40px; 
+            height: 40px; 
+            background: rgba(255,255,255,0.2); 
+            border: 2px solid #777; 
+            display: flex; 
+            align-items: center; 
+            justify-content: center; 
+            color: white; 
+            font-weight: bold;
+            text-shadow: 1px 1px 0 #000;
+        }
+        .slot.active { border-color: #fff; box-shadow: 0 0 10px rgba(255,255,255,0.5); }
+        
+        #crosshair { 
+            position: absolute; 
+            top: 50%; left: 50%; 
+            transform: translate(-50%, -50%); 
+            color: rgba(255,255,255,0.8); 
+            font-size: 24px; 
+            pointer-events: none; 
+        }
+        #menu { 
+            position: absolute; 
+            width: 100%; height: 100%; 
+            background-color: rgba(0,0,0,0.7); 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            justify-content: center; 
+            color: white; 
+            cursor: pointer; 
+            z-index: 10;
         }
     </style>
 </head>
-<body>
+<body oncontextmenu="return false;"> <div id="menu">
+        <h1>WEBCRAFT</h1>
+        <p>Kliknij na ekran, aby zagrać</p>
+        <p style="color: #aaa;">WASD - Ruch | Spacja - Skok | LPM - Niszcz | PPM - Buduj | 1-5 - Zmiana bloku</p>
+    </div>
 
-    <h1>SPACE INVADERS</h1>
-    <canvas id="gameCanvas" width="800" height="600"></canvas>
-    <div class="instructions">Sterowanie: Strzałki Lewo / Prawo | Strzał: Spacja</div>
+    <div id="crosshair">+</div>
+
+    <div id="ui">
+        <div class="bars">
+            <div class="bar-bg"><div class="health-fill"></div></div>
+            <div class="bar-bg"><div class="hunger-fill"></div></div>
+        </div>
+        <div class="hotbar">
+            <div class="slot active" style="background-color: #55aa55;">1</div> <div class="slot" style="background-color: #8b4513;">2</div> <div class="slot" style="background-color: #808080;">3</div> <div class="slot" style="background-color: #f4a460;">4</div> <div class="slot" style="background-color: #2244cc;">5</div> <div class="slot">6</div><div class="slot">7</div><div class="slot">8</div><div class="slot">9</div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/PointerLockControls.js"></script>
 
     <script>
-        const canvas = document.getElementById("gameCanvas");
-        const ctx = canvas.getContext("2d");
+        // 1. Inicjalizacja silnika
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.Fog(0x87CEEB, 10, 40); // Mgła zasłaniająca granice mapy
 
-        // Gracz
-        const player = {
-            x: canvas.width / 2 - 25,
-            y: canvas.height - 40,
-            width: 50,
-            height: 20,
-            speed: 6,
-            color: "#00ff00"
-        };
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: false }); // Renderowanie WebGL (GPU)
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
 
-        // Kontrola klawiatury
-        const keys = {};
-        window.addEventListener("keydown", e => keys[e.code] = true);
-        window.addEventListener("keyup", e => keys[e.code] = false);
+        // 2. Oświetlenie i Cykl Dnia
+        const ambientLight = new THREE.AmbientLight(0x404040, 1.5); // Miękkie światło
+        scene.add(ambientLight);
+        const sunLight = new THREE.DirectionalLight(0xffffff, 1);
+        sunLight.position.set(20, 50, 20);
+        scene.add(sunLight);
 
-        // Pociski
-        let bullets = [];
-        const bulletSpeed = 7;
-        let canShoot = true;
+        // 3. Sterowanie First-Person
+        const controls = new THREE.PointerLockControls(camera, document.body);
+        const menu = document.getElementById('menu');
 
-        // Kosmici
-        let enemies = [];
-        const enemyRows = 4;
-        const enemyCols = 9;
-        const enemyWidth = 40;
-        const enemyHeight = 20;
-        const enemyPadding = 15;
-        const enemyOffsetTop = 50;
-        const enemyOffsetLeft = 50;
-        let enemyDirection = 1; // 1 = prawo, -1 = lewo
-        let enemySpeed = 1.5;
+        menu.addEventListener('click', () => controls.lock());
+        controls.addEventListener('lock', () => menu.style.display = 'none');
+        controls.addEventListener('unlock', () => menu.style.display = 'flex');
+        scene.add(controls.getObject());
 
-        let score = 0;
-        let gameOver = false;
-        let gameWon = false;
+        // 4. Rodzaje bloków
+        const blockGeometry = new THREE.BoxGeometry(1, 1, 1);
+        const materials = [
+            new THREE.MeshLambertMaterial({ color: 0x55aa55 }), // 1: Trawa
+            new THREE.MeshLambertMaterial({ color: 0x8b4513 }), // 2: Ziemia
+            new THREE.MeshLambertMaterial({ color: 0x808080 }), // 3: Kamień
+            new THREE.MeshLambertMaterial({ color: 0xf4a460 }), // 4: Piasek
+            new THREE.MeshLambertMaterial({ color: 0x2244cc, transparent: true, opacity: 0.8 }) // 5: Woda
+        ];
+        let currentBlockIndex = 0;
+        const blocksArray = []; // Tablica trzymająca wszystkie bloki, do których można strzelić raycasterem
 
-        // Inicjalizacja kosmitów
-        function initEnemies() {
-            for (let r = 0; r < enemyRows; r++) {
-                for (let c = 0; c < enemyCols; c++) {
-                    enemies.push({
-                        x: c * (enemyWidth + enemyPadding) + enemyOffsetLeft,
-                        y: r * (enemyHeight + enemyPadding) + enemyOffsetTop,
-                        width: enemyWidth,
-                        height: enemyHeight,
-                        color: `hsl(${r * 60}, 100%, 50%)` // Różne kolory dla rzędów
-                    });
+        // 5. Generowanie prostego świata (płaska powierzchnia 30x30)
+        function generateWorld() {
+            for (let x = -15; x < 15; x++) {
+                for (let z = -15; z < 15; z++) {
+                    // Dodanie lekkiego szumu/losowości w wysokosci ziemi
+                    let height = Math.floor(Math.random() * 2) === 0 ? 0 : 1; 
+                    
+                    const block = new THREE.Mesh(blockGeometry, materials[0]);
+                    block.position.set(x, height, z);
+                    scene.add(block);
+                    blocksArray.push(block);
+
+                    // Warstwa ziemi pod trawą
+                    const dirt = new THREE.Mesh(blockGeometry, materials[1]);
+                    dirt.position.set(x, height - 1, z);
+                    scene.add(dirt);
+                    blocksArray.push(dirt);
                 }
             }
         }
+        generateWorld();
+        controls.getObject().position.set(0, 3, 0); // Pozycja startowa
 
-        // Logika gry
-        function update() {
-            if (gameOver || gameWon) return;
+        // 6. Mechanika budowania i niszczenia (Raycasting)
+        const raycaster = new THREE.Raycaster();
+        const centerScreen = new THREE.Vector2(0, 0);
 
-            // Ruch gracza
-            if (keys["ArrowLeft"] && player.x > 0) player.x -= player.speed;
-            if (keys["ArrowRight"] && player.x < canvas.width - player.width) player.x += player.speed;
+        window.addEventListener('mousedown', (event) => {
+            if (!controls.isLocked) return;
+            
+            raycaster.setFromCamera(centerScreen, camera);
+            const intersects = raycaster.intersectObjects(blocksArray);
 
-            // Strzelanie
-            if (keys["Space"] && canShoot) {
-                bullets.push({ x: player.x + player.width / 2 - 3, y: player.y, width: 6, height: 15 });
-                canShoot = false;
-                setTimeout(() => canShoot = true, 400); // Cooldown strzału
-            }
+            if (intersects.length > 0) {
+                const hit = intersects[0];
+                if (hit.distance > 6) return; // Maksymalny zasięg rąk
 
-            // Ruch pocisków
-            bullets.forEach((bullet, index) => {
-                bullet.y -= bulletSpeed;
-                if (bullet.y < 0) bullets.splice(index, 1);
-            });
-
-            // Ruch kosmitów
-            let hitEdge = false;
-            enemies.forEach(enemy => {
-                enemy.x += enemyDirection * enemySpeed;
-                if (enemy.x + enemy.width > canvas.width || enemy.x < 0) {
-                    hitEdge = true;
+                if (event.button === 0) { // Lewy Przycisk - Zniszcz
+                    scene.remove(hit.object);
+                    blocksArray.splice(blocksArray.indexOf(hit.object), 1);
+                } 
+                else if (event.button === 2) { // Prawy Przycisk - Zbuduj
+                    const newBlock = new THREE.Mesh(blockGeometry, materials[currentBlockIndex]);
+                    // Oblicz pozycję nowego bloku na podstawie ściany, w którą kliknięto
+                    newBlock.position.copy(hit.point).add(hit.face.normal);
+                    // Wyrównanie do siatki (grid)
+                    newBlock.position.floor().addScalar(0.5);
+                    
+                    scene.add(newBlock);
+                    blocksArray.push(newBlock);
                 }
-                // Kosmita dotyka ziemi lub gracza
-                if (enemy.y + enemy.height >= player.y) {
-                    gameOver = true;
+            }
+        });
+
+        // 7. Zmiana bloków (Hotbar)
+        const slots = document.querySelectorAll('.slot');
+        window.addEventListener('keydown', (e) => {
+            if (e.key >= '1' && e.key <= '5') {
+                currentBlockIndex = parseInt(e.key) - 1;
+                slots.forEach(slot => slot.classList.remove('active'));
+                slots[currentBlockIndex].classList.add('active');
+            }
+        });
+
+        // 8. Fizyka gracza i Grawitacja
+        let moveForward = false, moveBackward = false, moveLeft = false, moveRight = false, canJump = false;
+        const velocity = new THREE.Vector3();
+        const direction = new THREE.Vector3();
+
+        window.addEventListener('keydown', (e) => {
+            switch (e.code) {
+                case 'KeyW': moveForward = true; break;
+                case 'KeyA': moveLeft = true; break;
+                case 'KeyS': moveBackward = true; break;
+                case 'KeyD': moveRight = true; break;
+                case 'Space': if (canJump) velocity.y += 8; canJump = false; break;
+            }
+        });
+        window.addEventListener('keyup', (e) => {
+            switch (e.code) {
+                case 'KeyW': moveForward = false; break;
+                case 'KeyA': moveLeft = false; break;
+                case 'KeyS': moveBackward = false; break;
+                case 'KeyD': moveRight = false; break;
+            }
+        });
+
+        // 9. Główna pętla gry (Animation Loop)
+        const clock = new THREE.Clock();
+        let gameTime = 0;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const delta = clock.getDelta();
+
+            // Cykl dnia i nocy
+            gameTime += delta * 0.1; // Prędkość upływu czasu
+            const sunHeight = Math.sin(gameTime);
+            const lightIntensity = Math.max(0.1, sunHeight); // Zawsze zostawiamy trochę światła w nocy
+            
+            sunLight.intensity = lightIntensity;
+            
+            // Kolor nieba zależy od wysokości słońca
+            const skyHue = 0.55;
+            const skyLightness = Math.max(0.05, lightIntensity * 0.7);
+            const currentSkyColor = new THREE.Color().setHSL(skyHue, 0.5, skyLightness);
+            scene.background = currentSkyColor;
+            scene.fog.color = currentSkyColor;
+
+            // Logika ruchu gracza
+            if (controls.isLocked) {
+                velocity.x -= velocity.x * 10.0 * delta; // Tarcie
+                velocity.z -= velocity.z * 10.0 * delta; // Tarcie
+                velocity.y -= 25.0 * delta; // Grawitacja 
+
+                direction.z = Number(moveForward) - Number(moveBackward);
+                direction.x = Number(moveRight) - Number(moveLeft);
+                direction.normalize();
+
+                const speed = 40.0;
+                if (moveForward || moveBackward) velocity.z -= direction.z * speed * delta;
+                if (moveLeft || moveRight) velocity.x -= direction.x * speed * delta;
+
+                controls.moveRight(-velocity.x * delta);
+                controls.moveForward(-velocity.z * delta);
+                controls.getObject().position.y += (velocity.y * delta);
+
+                // Bardzo prosta kolizja z podłożem (żeby nie spaść w nieskończoność)
+                // W pełnej grze musiałby tu działać system AABB Raycastingu przeciwko blokom!
+                if (controls.getObject().position.y < 2) {
+                    velocity.y = 0;
+                    controls.getObject().position.y = 2;
+                    canJump = true;
                 }
-            });
-
-            if (hitEdge) {
-                enemyDirection *= -1;
-                enemies.forEach(enemy => enemy.y += 15); // Obniżenie kosmitów
             }
 
-            // Kolizje pocisk -> kosmita
-            bullets.forEach((bullet, bIndex) => {
-                enemies.forEach((enemy, eIndex) => {
-                    if (bullet.x < enemy.x + enemy.width &&
-                        bullet.x + bullet.width > enemy.x &&
-                        bullet.y < enemy.y + enemy.height &&
-                        bullet.y + bullet.height > enemy.y) {
-                        
-                        // Trafienie!
-                        enemies.splice(eIndex, 1);
-                        bullets.splice(bIndex, 1);
-                        score += 10;
-                        enemySpeed += 0.05; // Gra przyspiesza z każdym zabitym wrogiem
-                    }
-                });
-            });
-
-            // Warunek wygranej
-            if (enemies.length === 0) {
-                gameWon = true;
-            }
+            renderer.render(scene, camera);
         }
 
-        // Renderowanie grafiki
-        function draw() {
-            // Czyszczenie ekranu
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-            // Rysowanie gracza
-            ctx.fillStyle = player.color;
-            ctx.fillRect(player.x, player.y, player.width, player.height);
-
-            // Rysowanie pocisków
-            ctx.fillStyle = "#ffff00";
-            bullets.forEach(bullet => ctx.fillRect(bullet.x, bullet.y, bullet.width, bullet.height));
-
-            // Rysowanie kosmitów
-            enemies.forEach(enemy => {
-                ctx.fillStyle = enemy.color;
-                ctx.fillRect(enemy.x, enemy.y, enemy.width, enemy.height);
-            });
-
-            // Wynik
-            ctx.fillStyle = "#fff";
-            ctx.font = "20px 'Courier New'";
-            ctx.fillText(`WYNIK: ${score}`, 20, 30);
-
-            // Ekrany końcowe
-            if (gameOver) {
-                ctx.fillStyle = "red";
-                ctx.font = "50px 'Courier New'";
-                ctx.fillText("GAME OVER", canvas.width / 2 - 130, canvas.height / 2);
-            }
-
-            if (gameWon) {
-                ctx.fillStyle = "cyan";
-                ctx.font = "50px 'Courier New'";
-                ctx.fillText("WYGRAŁEŚ!", canvas.width / 2 - 120, canvas.height / 2);
-            }
-        }
-
-        // Pętla gry
-        function gameLoop() {
-            update();
-            draw();
-            requestAnimationFrame(gameLoop);
-        }
-
-        // Start
-        initEnemies();
-        gameLoop();
+        animate();
     </script>
 </body>
 </html>
